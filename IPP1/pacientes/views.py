@@ -1150,6 +1150,7 @@ def aprobar_usuario(request, user_id):
 # PERFIL DE USUARIO
 @login_required
 def perfil_usuario(request):
+    PreguntaSeguridad.asegurar_defecto()
     preguntas_seguridad = list(
         PreguntaSeguridad.objects.filter(activa=True).order_by('orden')
     )

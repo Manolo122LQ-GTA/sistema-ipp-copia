@@ -238,6 +238,7 @@ class RespuestasSeguridadForm(forms.Form):
         self.usuario = usuario
         self.preguntas_por_campo = {}
         if preguntas is None:
+            PreguntaSeguridad.asegurar_defecto()
             preguntas = PreguntaSeguridad.objects.filter(activa=True).order_by('orden')
         for pregunta in preguntas:
             nombre = f'respuesta_{pregunta.pk}'
@@ -319,6 +320,7 @@ class AdminPreguntasSeguridadForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        PreguntaSeguridad.asegurar_defecto()
         qs = PreguntaSeguridad.objects.filter(activa=True).order_by('orden', 'texto')
         self.fields['pregunta_1'].queryset = qs
         self.fields['pregunta_2'].queryset = qs
