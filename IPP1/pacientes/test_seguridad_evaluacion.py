@@ -284,3 +284,20 @@ class SeguridadEvaluacionTest(TestCase):
         contenido_csv = resp_csv.content.decode('utf-8-sig')
         self.assertIn('Intento de inicio de sesión fallido', contenido_csv)
         self.assertNotIn('Acción de prueba 0', contenido_csv)
+
+    def test_admin_preguntas_usuario_muestra_todas_y_guarda(self):
+        from pacientes.models import PreguntaSeguridad, RespuestaSeguridad
+        self.client.force_login(self.admin)
+        url = reverse('admin_preguntas_usuario', args=[self.medico.id])
+        resp_get = self.client.get(url)
+        self.assertEqual(resp_get.status_code, 200)
+
+        preguntas = list(PreguntaSeguridad.objects.filter(activa=True).order_by('orden'))
+        self.assertEqual(len(preguntas), 8)
+        for p in preguntas:
+            self.assertContains(resp_get, p.texto)
+
+        data = {f'respuesta_{p.pk}': f'resp_{i}' for i, p in enumerate(preguntas)}
+        resp_post = self.client.post(url, data)
+        self.assertRedirects(resp_post, reverse('menu_admin'))
+        self.assertEqual(RespuestaSeguridad.objects.filter(usuario=self.medico).count(), 8)

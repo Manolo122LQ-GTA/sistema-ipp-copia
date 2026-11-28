@@ -2016,15 +2016,16 @@ def admin_preguntas_usuario(request, user_id):
         .order_by('pregunta__orden')
     )
 
-    form = AdminPreguntasSeguridadForm(request.POST or None)
+    form = AdminPreguntasSeguridadForm(request.POST or None, usuario=usuario_objetivo)
 
     if request.method == 'POST' and form.is_valid():
-        form.save(usuario_objetivo)
+        actualizadas = form.save(usuario_objetivo)
         _registrar_log(
             request,
             f'Configuró preguntas de seguridad para {usuario_objetivo.username}',
             'User',
             usuario_objetivo.id,
+            f'Preguntas actualizadas: {actualizadas}',
         )
         messages.success(
             request,
