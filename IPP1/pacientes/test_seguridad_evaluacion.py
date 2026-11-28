@@ -109,6 +109,44 @@ class SeguridadEvaluacionTest(TestCase):
             if os.path.exists(ruta_test):
                 os.remove(ruta_test)
 
+    def test_respaldo_bd_sql_y_zip_y_descarga_existente(self):
+        import io
+        import os
+        import zipfile
+        from django.conf import settings
+
+        self.client.force_login(self.admin)
+
+        # Formato SQL
+        resp_sql = self.client.post(
+            reverse('respaldo_bd'),
+            {'password_admin': 'PasswordSegura!2026#1234', 'accion': 'descargar', 'formato': 'sql'},
+        )
+        self.assertEqual(resp_sql.status_code, 200)
+        self.assertIn('application/sql', resp_sql['Content-Type'])
+        self.assertIn('INSERT INTO', resp_sql.content.decode('utf-8'))
+
+        # Formato ZIP (JSON + SQL + MANIFIESTO.txt)
+        resp_zip = self.client.post(
+            reverse('respaldo_bd'),
+            {'password_admin': 'PasswordSegura!2026#1234', 'accion': 'descargar', 'formato': 'zip'},
+        )
+        self.assertEqual(resp_zip.status_code, 200)
+        self.assertEqual(resp_zip['Content-Type'], 'application/zip')
+        with zipfile.ZipFile(io.BytesIO(resp_zip.content)) as zf:
+            nombres = zf.namelist()
+            self.assertIn('MANIFIESTO.txt', nombres)
+            self.assertTrue(any(n.endswith('.json') for n in nombres))
+            self.assertTrue(any(n.endswith('.sql') for n in nombres))
+
+        # Limpiar archivos temporales creados en respaldos/
+        for resp in (resp_sql, resp_zip):
+            match_archivo = re.search(r'filename="([^"]+)"', resp.get('Content-Disposition', ''))
+            if match_archivo:
+                ruta_test = settings.BASE_DIR / 'respaldos' / match_archivo.group(1)
+                if os.path.exists(ruta_test):
+                    os.remove(ruta_test)
+
     @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
     def test_login_2fa_envia_otp_y_autentica(self):
         self.perfil_medico.autenticacion_2fa = True

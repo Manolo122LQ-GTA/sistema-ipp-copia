@@ -2075,48 +2075,109 @@ def admin_eliminar_usuario(request, user_id):
 
 @login_required
 def respaldo_bd(request):
-    """Genera y descarga copias de seguridad JSON de la base de datos (solo Administración)."""
+    """Genera, descarga y gestiona copias de seguridad (JSON, SQL, ZIP) de la BD."""
     if not _es_admin(request.user):
         return render(request, 'ipp1/errores/403.html', status=403)
 
     import os
-    from .management.commands.respaldar_bd import generar_respaldo_json
+    from .management.commands.respaldar_bd import generar_respaldo
 
     respaldo_dir = settings.BASE_DIR / 'respaldos'
     os.makedirs(respaldo_dir, exist_ok=True)
-    form = ConfirmarPasswordAdminForm(request.POST or None, operador=request.user)
+    extensiones_validas = ('.json', '.sql', '.zip')
 
-    if request.method == 'POST' and form.is_valid():
-        accion = request.POST.get('accion', 'generar')
-        ruta, contenido = generar_respaldo_json()
-        _registrar_log(
-            request,
-            f'Generó respaldo de base de datos: {ruta.name}',
-            'Database',
-            None,
-            f'Tamaño: {len(contenido)} bytes',
-        )
-        if accion == 'descargar':
-            respuesta = HttpResponse(contenido, content_type='application/json; charset=utf-8')
-            respuesta['Content-Disposition'] = f'attachment; filename="{ruta.name}"'
+    # Descarga directa de un respaldo ya guardado en el servidor
+    descargar_archivo = (request.GET.get('descargar') or '').strip()
+    if descargar_archivo:
+        nombre_seguro = os.path.basename(descargar_archivo)
+        ruta_descarga = respaldo_dir / nombre_seguro
+        if (
+            nombre_seguro == descargar_archivo
+            and nombre_seguro.endswith(extensiones_validas)
+            and ruta_descarga.is_file()
+        ):
+            ext = os.path.splitext(nombre_seguro)[1].lower()
+            tipos = {
+                '.json': 'application/json; charset=utf-8',
+                '.sql': 'application/sql; charset=utf-8',
+                '.zip': 'application/zip',
+            }
+            with open(ruta_descarga, 'rb') as f:
+                contenido_archivo = f.read()
+            _registrar_log(
+                request,
+                f'Descargó respaldo existente: {nombre_seguro}',
+                'Database',
+                None,
+                f'Tamaño: {len(contenido_archivo)} bytes',
+            )
+            respuesta = HttpResponse(contenido_archivo, content_type=tipos.get(ext, 'application/octet-stream'))
+            respuesta['Content-Disposition'] = f'attachment; filename="{nombre_seguro}"'
             return respuesta
-        messages.success(request, f'Respaldo "{ruta.name}" guardado correctamente en el servidor.')
+        messages.error(request, 'El archivo de respaldo solicitado no existe.')
         return redirect('respaldo_bd')
 
+    form = ConfirmarPasswordAdminForm(request.POST or None, operador=request.user)
+
+    if request.method == 'POST':
+        accion = request.POST.get('accion', 'generar')
+        if accion == 'eliminar_archivo':
+            nombre_eliminar = os.path.basename((request.POST.get('archivo') or '').strip())
+            ruta_eliminar = respaldo_dir / nombre_eliminar
+            if nombre_eliminar.endswith(extensiones_validas) and ruta_eliminar.is_file():
+                os.remove(ruta_eliminar)
+                _registrar_log(
+                    request,
+                    f'Eliminó respaldo del servidor: {nombre_eliminar}',
+                    'Database',
+                )
+                messages.success(request, f'Respaldo "{nombre_eliminar}" eliminado del servidor.')
+            else:
+                messages.error(request, 'No se encontró el respaldo a eliminar.')
+            return redirect('respaldo_bd')
+
+        if form.is_valid():
+            formato = (request.POST.get('formato') or 'json').strip().lower()
+            if formato not in ('json', 'sql', 'zip'):
+                formato = 'json'
+            ruta, contenido, content_type = generar_respaldo(formato)
+            _registrar_log(
+                request,
+                f'Generó respaldo de base de datos: {ruta.name}',
+                'Database',
+                None,
+                f'Formato: {formato.upper()} · Tamaño: {len(contenido)} bytes',
+            )
+            if accion == 'descargar':
+                respuesta = HttpResponse(contenido, content_type=content_type)
+                respuesta['Content-Disposition'] = f'attachment; filename="{ruta.name}"'
+                return respuesta
+            messages.success(request, f'Respaldo "{ruta.name}" guardado correctamente en el servidor.')
+            return redirect('respaldo_bd')
+
     archivos = []
+    total_bytes = 0
     for nombre in sorted(os.listdir(respaldo_dir), reverse=True):
-        if nombre.endswith('.json'):
+        if nombre.endswith(extensiones_validas):
             ruta_completa = respaldo_dir / nombre
             stat = ruta_completa.stat()
+            total_bytes += stat.st_size
+            ext = os.path.splitext(nombre)[1].lstrip('.').upper()
             archivos.append({
                 'nombre': nombre,
+                'formato': ext,
                 'tamano_kb': round(stat.st_size / 1024, 1),
                 'fecha': datetime.fromtimestamp(stat.st_mtime),
             })
 
+    motor_bd = 'MariaDB / MySQL' if 'mysql' in settings.DATABASES['default']['ENGINE'] else 'SQLite'
+
     return render(request, 'ipp1/administracion/respaldo_bd.html', {
         'form': form,
         'archivos': archivos[:20],
+        'total_archivos': len(archivos),
+        'total_mb': round(total_bytes / (1024 * 1024), 2),
+        'motor_bd': motor_bd,
     })
 
 
