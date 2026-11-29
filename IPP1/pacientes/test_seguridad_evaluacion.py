@@ -109,44 +109,6 @@ class SeguridadEvaluacionTest(TestCase):
             if os.path.exists(ruta_test):
                 os.remove(ruta_test)
 
-    def test_respaldo_bd_sql_y_zip_y_descarga_existente(self):
-        import io
-        import os
-        import zipfile
-        from django.conf import settings
-
-        self.client.force_login(self.admin)
-
-        # Formato SQL
-        resp_sql = self.client.post(
-            reverse('respaldo_bd'),
-            {'password_admin': 'PasswordSegura!2026#1234', 'accion': 'descargar', 'formato': 'sql'},
-        )
-        self.assertEqual(resp_sql.status_code, 200)
-        self.assertIn('application/sql', resp_sql['Content-Type'])
-        self.assertIn('INSERT INTO', resp_sql.content.decode('utf-8'))
-
-        # Formato ZIP (JSON + SQL + MANIFIESTO.txt)
-        resp_zip = self.client.post(
-            reverse('respaldo_bd'),
-            {'password_admin': 'PasswordSegura!2026#1234', 'accion': 'descargar', 'formato': 'zip'},
-        )
-        self.assertEqual(resp_zip.status_code, 200)
-        self.assertEqual(resp_zip['Content-Type'], 'application/zip')
-        with zipfile.ZipFile(io.BytesIO(resp_zip.content)) as zf:
-            nombres = zf.namelist()
-            self.assertIn('MANIFIESTO.txt', nombres)
-            self.assertTrue(any(n.endswith('.json') for n in nombres))
-            self.assertTrue(any(n.endswith('.sql') for n in nombres))
-
-        # Limpiar archivos temporales creados en respaldos/
-        for resp in (resp_sql, resp_zip):
-            match_archivo = re.search(r'filename="([^"]+)"', resp.get('Content-Disposition', ''))
-            if match_archivo:
-                ruta_test = settings.BASE_DIR / 'respaldos' / match_archivo.group(1)
-                if os.path.exists(ruta_test):
-                    os.remove(ruta_test)
-
     @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
     def test_login_2fa_envia_otp_y_autentica(self):
         self.perfil_medico.autenticacion_2fa = True
@@ -322,28 +284,3 @@ class SeguridadEvaluacionTest(TestCase):
         contenido_csv = resp_csv.content.decode('utf-8-sig')
         self.assertIn('Intento de inicio de sesión fallido', contenido_csv)
         self.assertNotIn('Acción de prueba 0', contenido_csv)
-
-    def test_admin_preguntas_usuario_muestra_todas_y_guarda(self):
-        from pacientes.models import PreguntaSeguridad, RespuestaSeguridad
-        self.client.force_login(self.admin)
-        url = reverse('admin_preguntas_usuario', args=[self.medico.id])
-        resp_get = self.client.get(url)
-        self.assertEqual(resp_get.status_code, 200)
-
-        preguntas = list(PreguntaSeguridad.objects.filter(activa=True).order_by('orden'))
-        self.assertEqual(len(preguntas), 8)
-        for p in preguntas:
-            self.assertContains(resp_get, p.texto)
-
-        data = {f'respuesta_{p.pk}': f'resp_{i}' for i, p in enumerate(preguntas)}
-        resp_post = self.client.post(url, data)
-        self.assertRedirects(resp_post, reverse('menu_admin'))
-        self.assertEqual(RespuestaSeguridad.objects.filter(usuario=self.medico).count(), 8)
-
-    def test_csrf_failure_muestra_pagina_amigable_403(self):
-        from django.test import Client
-        csrf_client = Client(enforce_csrf_checks=True)
-        resp = csrf_client.post(reverse('login'), {'username': 'test', 'password': '123'})
-        self.assertEqual(resp.status_code, 403)
-        self.assertContains(resp, 'Formulario expirado o inválido', status_code=403)
-        self.assertContains(resp, 'Recargar formulario', status_code=403)

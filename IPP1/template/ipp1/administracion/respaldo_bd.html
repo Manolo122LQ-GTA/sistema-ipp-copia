@@ -6,34 +6,12 @@
 <div class="row mb-4 align-items-center">
     <div class="col-md-8">
         <h2 class="fw-bold text-dark"><i class="bi bi-database-fill-check me-2"></i>Respaldo de Base de Datos</h2>
-        <p class="text-muted mb-0">Genera, descarga y gestiona copias de seguridad completas en formato <strong>ZIP (JSON + SQL)</strong>, <strong>SQL</strong> o <strong>JSON</strong>.</p>
+        <p class="text-muted mb-0">Genera y descarga copias de seguridad completas del sistema en formato JSON.</p>
     </div>
-    <div class="col-md-4 text-md-end mt-2 mt-md-0">
+    <div class="col-md-4 text-md-end">
         <a href="{% url 'inicio_admin' %}" class="btn btn-outline-secondary uiverse-btn">
             <i class="bi bi-arrow-left me-1"></i>Volver al Panel
         </a>
-    </div>
-</div>
-
-<!-- Tarjetas resumen -->
-<div class="row g-3 mb-4">
-    <div class="col-md-4">
-        <div class="uiverse-card p-3 h-100">
-            <div class="text-muted small">Motor de Base de Datos</div>
-            <div class="fs-5 fw-bold text-dark"><i class="bi bi-hdd-network me-1 text-primary"></i>{{ motor_bd }}</div>
-        </div>
-    </div>
-    <div class="col-md-4">
-        <div class="uiverse-card p-3 h-100">
-            <div class="text-muted small">Copias en el Servidor</div>
-            <div class="fs-5 fw-bold text-primary">{{ total_archivos }} archivo(s)</div>
-        </div>
-    </div>
-    <div class="col-md-4">
-        <div class="uiverse-card p-3 h-100">
-            <div class="text-muted small">Espacio Ocupado</div>
-            <div class="fs-5 fw-bold text-success">{{ total_mb }} MB</div>
-        </div>
     </div>
 </div>
 
@@ -46,17 +24,6 @@
             <div class="card-body p-4">
                 <form method="post" autocomplete="off">
                     {% csrf_token %}
-
-                    <div class="mb-3">
-                        <label for="id_formato" class="form-label fw-semibold">Formato del respaldo</label>
-                        <select name="formato" id="id_formato" class="form-select uiverse-input">
-                            <option value="zip" selected>ZIP Completo (JSON + SQL + Manifiesto SHA-256)</option>
-                            <option value="sql">SQL (.sql — compatible con MariaDB / MySQL)</option>
-                            <option value="json">JSON (.json — compatible con Django loaddata)</option>
-                        </select>
-                        <div class="form-text">El paquete ZIP incluye ambos respaldos y verificación de integridad SHA-256.</div>
-                    </div>
-
                     <div class="mb-3">
                         <label for="{{ form.password_admin.id_for_label }}" class="form-label fw-semibold">
                             {{ form.password_admin.label }}
@@ -67,13 +34,12 @@
                         {% endif %}
                         <div class="form-text">Confirma con tu contraseña actual para autorizar el respaldo.</div>
                     </div>
-
                     <div class="d-grid gap-2 mt-4">
                         <button type="submit" name="accion" value="generar" class="btn btn-primary uiverse-btn">
                             <i class="bi bi-hdd-stack me-1"></i>Guardar Respaldo en el Servidor
                         </button>
                         <button type="submit" name="accion" value="descargar" class="btn btn-outline-success uiverse-btn">
-                            <i class="bi bi-download me-1"></i>Generar y Descargar Ahora
+                            <i class="bi bi-download me-1"></i>Generar y Descargar JSON
                         </button>
                     </div>
                 </form>
@@ -83,8 +49,8 @@
 
     <div class="col-lg-7">
         <div class="uiverse-card shadow-sm h-100">
-            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                <span><i class="bi bi-archive me-1"></i>Copias Guardadas en el Servidor (Últimas 20)</span>
+            <div class="card-header bg-white fw-bold">
+                <i class="bi bi-archive me-1"></i>Copias Guardadas en el Servidor (Últimas 20)
             </div>
             <div class="card-body p-0">
                 <div class="table-responsive">
@@ -92,47 +58,20 @@
                         <thead class="table-light">
                             <tr>
                                 <th scope="col">Archivo</th>
-                                <th scope="col">Formato</th>
                                 <th scope="col">Fecha / Hora</th>
                                 <th scope="col">Tamaño</th>
-                                <th scope="col" class="text-end">Acciones</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for item in archivos %}
                             <tr>
-                                <td class="small fw-semibold">
-                                    {% if item.formato == 'ZIP' %}
-                                        <i class="bi bi-file-earmark-zip me-1 text-warning"></i>
-                                    {% elif item.formato == 'SQL' %}
-                                        <i class="bi bi-filetype-sql me-1 text-success"></i>
-                                    {% else %}
-                                        <i class="bi bi-file-earmark-code me-1 text-primary"></i>
-                                    {% endif %}
-                                    {{ item.nombre }}
-                                </td>
-                                <td>
-                                    <span class="badge fw-semibold" style="background-color:#eef2ff;color:#1e40af;border:1px solid #c7d2fe;">{{ item.formato }}</span>
-                                </td>
-                                <td class="small text-muted text-nowrap">{{ item.fecha|date:"d/m/Y H:i:s" }}</td>
-                                <td class="text-nowrap"><span class="badge bg-secondary">{{ item.tamano_kb }} KB</span></td>
-                                <td class="text-end text-nowrap">
-                                    <a href="?descargar={{ item.nombre }}" class="btn btn-sm btn-outline-primary" title="Descargar">
-                                        <i class="bi bi-download"></i>
-                                    </a>
-                                    <form method="post" class="d-inline" onsubmit="return confirm('¿Eliminar el respaldo {{ item.nombre }} del servidor?');">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="accion" value="eliminar_archivo">
-                                        <input type="hidden" name="archivo" value="{{ item.nombre }}">
-                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Eliminar">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </form>
-                                </td>
+                                <td class="small fw-semibold"><i class="bi bi-file-earmark-code me-1 text-primary"></i>{{ item.nombre }}</td>
+                                <td class="small text-muted">{{ item.fecha|date:"d/m/Y H:i:s" }}</td>
+                                <td><span class="badge bg-secondary">{{ item.tamano_kb }} KB</span></td>
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="5" class="text-center py-4 text-muted">
+                                <td colspan="3" class="text-center py-4 text-muted">
                                     Aún no hay copias de seguridad generadas en el servidor.
                                 </td>
                             </tr>

@@ -238,7 +238,6 @@ class RespuestasSeguridadForm(forms.Form):
         self.usuario = usuario
         self.preguntas_por_campo = {}
         if preguntas is None:
-            PreguntaSeguridad.asegurar_defecto()
             preguntas = PreguntaSeguridad.objects.filter(activa=True).order_by('orden')
         for pregunta in preguntas:
             nombre = f'respuesta_{pregunta.pk}'
@@ -280,90 +279,80 @@ class RespuestasSeguridadForm(forms.Form):
 
 
 class AdminPreguntasSeguridadForm(forms.Form):
-    """Permite a Administración configurar todas las preguntas de seguridad de un usuario."""
+    """Permite a Administración asignar 2 preguntas de seguridad y sus respuestas a un usuario."""
 
+    pregunta_1 = forms.ModelChoiceField(
+        label='Pregunta de seguridad 1',
+        queryset=PreguntaSeguridad.objects.none(),
+        empty_label='-- Seleccione la pregunta 1 --',
+        widget=forms.Select(attrs={'class': 'form-select uiverse-input'}),
+    )
+    respuesta_1 = forms.CharField(
+        label='Respuesta 1',
+        max_length=128,
+        widget=forms.PasswordInput(attrs={
+            'class': 'form-control uiverse-input',
+            'autocomplete': 'off',
+            'placeholder': 'Respuesta para la pregunta 1',
+        }),
+    )
+    pregunta_2 = forms.ModelChoiceField(
+        label='Pregunta de seguridad 2',
+        queryset=PreguntaSeguridad.objects.none(),
+        empty_label='-- Seleccione la pregunta 2 --',
+        widget=forms.Select(attrs={'class': 'form-select uiverse-input'}),
+    )
+    respuesta_2 = forms.CharField(
+        label='Respuesta 2',
+        max_length=128,
+        widget=forms.PasswordInput(attrs={
+            'class': 'form-control uiverse-input',
+            'autocomplete': 'off',
+            'placeholder': 'Respuesta para la pregunta 2',
+        }),
+    )
     reemplazar = forms.BooleanField(
         label='Reemplazar preguntas anteriores del usuario',
         required=False,
         widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
     )
 
-    def __init__(self, *args, usuario=None, **kwargs):
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.usuario = usuario
-        PreguntaSeguridad.asegurar_defecto()
         qs = PreguntaSeguridad.objects.filter(activa=True).order_by('orden', 'texto')
-        self.preguntas_por_campo = {}
-        configuradas_ids = set()
-        if usuario is not None:
-            configuradas_ids = set(
-                RespuestaSeguridad.objects.filter(usuario=usuario).values_list('pregunta_id', flat=True)
-            )
-        self.configuradas_ids = configuradas_ids
+        self.fields['pregunta_1'].queryset = qs
+        self.fields['pregunta_2'].queryset = qs
 
-        for pregunta in qs:
-            nombre = f'respuesta_{pregunta.pk}'
-            ya_configurada = pregunta.pk in configuradas_ids
-            self.fields[nombre] = forms.CharField(
-                label=pregunta.texto,
-                required=False,
-                max_length=128,
-                widget=forms.PasswordInput(attrs={
-                    'class': 'form-control uiverse-input',
-                    'autocomplete': 'off',
-                    'placeholder': 'Nueva respuesta (dejar vacío para mantener)' if ya_configurada else 'Escribe una respuesta (opcional)',
-                }),
-            )
-            self.preguntas_por_campo[nombre] = pregunta
+    def _limpiar_respuesta(self, campo):
+        valor = (self.cleaned_data.get(campo) or '').strip()
+        if not valor:
+            raise ValidationError('La respuesta no puede estar vacía.')
+        return valor
 
-        # Colocar 'reemplazar' al final del orden de campos
-        self.order_fields(list(self.preguntas_por_campo.keys()) + ['reemplazar'])
+    def clean_respuesta_1(self):
+        return self._limpiar_respuesta('respuesta_1')
 
-    def campos_preguntas(self):
-        """Iterador auxiliar para renderizar cada pregunta con su estado."""
-        for nombre, pregunta in self.preguntas_por_campo.items():
-            yield {
-                'field': self[nombre],
-                'pregunta': pregunta,
-                'ya_configurada': pregunta.pk in self.configuradas_ids,
-            }
+    def clean_respuesta_2(self):
+        return self._limpiar_respuesta('respuesta_2')
 
     def clean(self):
         cleaned = super().clean()
-        respondidas = 0
-        for nombre in self.preguntas_por_campo:
-            valor = (cleaned.get(nombre) or '').strip()
-            cleaned[nombre] = valor
-            if valor:
-                respondidas += 1
-
-        if respondidas == 0:
-            raise ValidationError('Debes responder al menos una pregunta de seguridad para guardar.')
-
-        reemplazar = cleaned.get('reemplazar')
-        if (reemplazar or len(self.configuradas_ids) < 2) and respondidas < 2:
-            # Verificar si con las nuevas completaría al menos 2
-            nuevas_ids = {
-                pregunta.pk
-                for nombre, pregunta in self.preguntas_por_campo.items()
-                if cleaned.get(nombre)
-            }
-            total_resultante = len(nuevas_ids) if reemplazar else len(self.configuradas_ids | nuevas_ids)
-            if total_resultante < 2:
-                raise ValidationError('El usuario debe quedar con al menos 2 preguntas de seguridad configuradas.')
+        p1 = cleaned.get('pregunta_1')
+        p2 = cleaned.get('pregunta_2')
+        if p1 and p2 and p1.pk == p2.pk:
+            raise ValidationError('Debes seleccionar dos preguntas de seguridad diferentes.')
         return cleaned
 
     def save(self, usuario):
-        """Guarda todas las respuestas ingresadas (hasheadas) para el usuario."""
+        """Guarda las 2 preguntas y respuestas hasheadas para el usuario indicado."""
+        p1 = self.cleaned_data['pregunta_1']
+        r1 = self.cleaned_data['respuesta_1']
+        p2 = self.cleaned_data['pregunta_2']
+        r2 = self.cleaned_data['respuesta_2']
         if self.cleaned_data.get('reemplazar'):
             RespuestaSeguridad.objects.filter(usuario=usuario).delete()
-        actualizadas = 0
-        for nombre, pregunta in self.preguntas_por_campo.items():
-            respuesta = self.cleaned_data.get(nombre)
-            if respuesta:
-                RespuestaSeguridad.crear_o_actualizar(usuario, pregunta, respuesta)
-                actualizadas += 1
-        return actualizadas
+        RespuestaSeguridad.crear_o_actualizar(usuario, p1, r1)
+        RespuestaSeguridad.crear_o_actualizar(usuario, p2, r2)
 
 # CODIGOS DE TELEFONO VENEZOLANOS
 CODIGOS_TELEFONO_VE = [

@@ -70,3 +70,11 @@ Los usuarios nuevos se registran y quedan pendientes de aprobación por un admin
 * Los registros de pacientes no se eliminan: se desactivan.
 * Bloqueo por intentos de login fallidos (django-axes, 5 intentos) con recuperación de acceso.
 * Los estáticos se sirven con WhiteNoise (`staticfiles/` es salida de `collectstatic`).
+* Para que los cambios de CSS se vean, edita solo `IPP1/static/css/*.css` (no `IPP1/staticfiles/`, que se regenera) y ejecuta:
+
+  ```powershell
+  cd IPP1
+  .\venv\Scripts\python.exe manage.py collectstatic --noinput --clear
+  ```
+
+  Después reinicia el servidor y recarga con `Ctrl + F5`. El storage usa nombres con hash (`uiverse.<hash>.css`), por lo que editar directamente `staticfiles/css/uiverse.css` no cambia el archivo que carga el navegador.

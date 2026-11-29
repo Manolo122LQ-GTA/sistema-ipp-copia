@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vista previa - Inicio de Sesión IPP</title>
+    <link rel="icon" type="image/svg+xml" href="IPP1/static/icon/LOGO_IPP_IUTAG.svg">
+    <link href="IPP1/static/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="IPP1/static/css/bootstrap-icons.css">
+    <link rel="stylesheet" href="IPP1/static/css/uiverse.css?v=6">
+</head>
+<body class="auth-page auth-login">
+    <!-- <div class="container text-center py-4">
+        <div class="d-inline-block bg-white bg-opacity-10 rounded-3 px-4 py-2 mb-3" style="backdrop-filter: blur(4px);">
+            <span class="text-white fw-bold" style="letter-spacing: 2px; font-size: 13px;">SISTEMA IPP — IUTAG</span>
+        </div>
+    </div> -->
+    <div class="main-content position-relative">
+        <div class="form-box">
+            <form class="form" method="POST" autocomplete="off">
+                <input type="hidden" name="next" value="">
+                <img src="IPP1/static/img/ipp_logo.png" width="200" height="128" class="mb-4 d-block mx-auto" alt="Logo IPP">
+                <span class="title">Inicio de Sesión</span>
+                <span class="subtitle">Ingresa tus credenciales para acceder al sistema IPP-IUTAG.</span>
+                <div class="form-container">
+                    <input type="text" name="username" class="input" placeholder="Usuario" autocomplete="off" required>
+                    <div class="position-relative">
+                        <input type="password" name="password" class="input" placeholder="Contraseña" required style="padding-right: 40px;" autocomplete="current-password">
+                        <i class="bi bi-eye-slash" onclick="togglePassword(this)" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: #6c757d;"></i>
+                    </div>
+                </div>
+                <button type="submit">Iniciar Sesión</button>
+            </form>
+            <div class="form-section">
+                <p>¿No tienes cuenta? <a href="#">Registrarse</a></p>
+                <p style="margin-top:4px;">¿Olvidaste tu contraseña? <a href="#">Recuperar</a></p>
+                <p class="small text-muted mb-0" style="margin-top:6px;">¿Cuenta bloqueada? Contacta al administrador.</p>
+            </div>
+        </div>
+    </div>
+
+<script>
+function togglePassword(icon) {
+    var input = icon.previousElementSibling;
+    if (input.type === 'password') {
+        input.type = 'text';
+        icon.classList.replace('bi-eye-slash', 'bi-eye');
+    } else {
+        input.type = 'password';
+        icon.classList.replace('bi-eye', 'bi-eye-slash');
+    }
+}
+</script>
+</body>
+</html>

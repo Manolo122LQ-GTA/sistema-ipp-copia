@@ -1,5 +1,6 @@
 # MODELOS IMPORTADOS EN VISTAS
 import hashlib
+import hmac
 from django.contrib.auth import get_user_model
 from decimal import Decimal
 from django.http import HttpResponse, Http404
@@ -27,6 +28,7 @@ from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.sessions.models import Session
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
 from axes.models import AccessAttempt
@@ -43,6 +45,39 @@ import secrets
 import random
 
 logger = logging.getLogger(__name__)
+
+
+def _codigo_hmac(valor, salt):
+    """Deriva un HMAC del codigo usando SECRET_KEY; nunca guardamos el codigo en claro."""
+    return hmac.new(
+        settings.SECRET_KEY.encode('utf-8'),
+        f'{salt}:{valor}'.encode('utf-8'),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def _guardar_codigo_sesion(request, clave, codigo, salt):
+    request.session[clave] = _codigo_hmac(codigo, salt)
+
+
+def _codigo_sesion_valido(request, clave, codigo, salt):
+    guardado = request.session.get(clave, '')
+    if not guardado or not codigo:
+        return False
+    return secrets.compare_digest(guardado, _codigo_hmac(codigo, salt))
+
+
+def _clave_cache_segura(prefix, identificador):
+    """Clave de cache sin exponer usuarios/correos en texto plano."""
+    resumen = hashlib.sha256(str(identificador).encode('utf-8')).hexdigest()[:32]
+    return f'{prefix}:{resumen}'
+
+
+def _mensaje_demasiados_intentos(request):
+    messages.error(
+        request,
+        'Demasiados códigos incorrectos. Espera unos minutos antes de continuar.',
+    )
 
 
 def _id_post_seguro(request, campo):
@@ -238,10 +273,35 @@ class PasswordResetViewConLog(PasswordResetView):
         5. Se avisa al usuario y se redirige a la verificación del código.
         """
         correo = (form.cleaned_data.get('email') or '').strip()
+
+        # Tras 3 codigos incorrectos se aplica una pausa corta; el objetivo es
+        # frenar ataques por fuerza bruta sin desactivar la cuenta de la victima.
+        bloqueo_raw = self.request.session.get('desbloqueo_bloqueado_hasta', '')
+        if bloqueo_raw:
+            bloqueo = parse_datetime(bloqueo_raw)
+            if bloqueo and timezone.now() < bloqueo:
+                messages.error(
+                    self.request,
+                    'Demasiados códigos incorrectos. Espera unos minutos antes de solicitar uno nuevo.',
+                )
+                return self.form_invalid(form)
+            self.request.session.pop('desbloqueo_bloqueado_hasta', None)
+
         usuario = User.objects.filter(email__iexact=correo).first()
         if not usuario:
-            messages.error(self.request,
-                'No hay una cuenta con ese correo electrónico.')
+            # No revelar si el correo existe en el sistema.
+            messages.error(
+                self.request,
+                'Si el correo está registrado, enviamos un código de desbloqueo.',
+            )
+            return self.form_invalid(form)
+
+        # La pausa tambien vive en cache: cambiar de navegador no la evita.
+        clave_bloqueo = _clave_cache_segura(
+            'ipp_desbloqueo_bloqueo', usuario.username.lower()
+        )
+        if cache.get(clave_bloqueo):
+            _mensaje_demasiados_intentos(self.request)
             return self.form_invalid(form)
 
         limite_axes = getattr(settings, 'AXES_FAILURE_LIMIT', 3)
@@ -259,7 +319,7 @@ class PasswordResetViewConLog(PasswordResetView):
         # Código y sesión
         codigo = _generar_codigo_desbloqueo()
         ahora = timezone.now()
-        self.request.session['desbloqueo_codigo'] = codigo
+        _guardar_codigo_sesion(self.request, 'desbloqueo_codigo', codigo, 'desbloqueo')
         self.request.session['desbloqueo_usuario'] = usuario.username
         self.request.session['desbloqueo_correo'] = usuario.email
         self.request.session['desbloqueo_expira'] = (
@@ -297,6 +357,7 @@ class PasswordResetViewConLog(PasswordResetView):
 DESBLOQUEO_VIGENCIA_MINUTOS = 10
 DESBLOQUEO_MAX_INTENTOS = 3
 DESBLOQUEO_REENVIO_SEGUNDOS = 60
+DESBLOQUEO_BLOQUEO_MINUTOS = 15
 CLAVES_SESION_DESBLOQUEO = (
     'desbloqueo_codigo',
     'desbloqueo_usuario',
@@ -305,6 +366,7 @@ CLAVES_SESION_DESBLOQUEO = (
     'desbloqueo_ultimo_envio',
     'desbloqueo_intentos',
     'desbloqueo_origen',
+    'desbloqueo_bloqueado_hasta',
 )
 
 
@@ -396,7 +458,7 @@ def desbloqueo_solicitar(request):
             return render(request, 'ipp1/contrasena/desbloqueo_solicitar.html', contexto)
 
         ahora = timezone.now()
-        request.session['desbloqueo_codigo'] = codigo
+        _guardar_codigo_sesion(request, 'desbloqueo_codigo', codigo, 'desbloqueo')
         request.session['desbloqueo_usuario'] = usuario.username
         request.session['desbloqueo_correo'] = usuario.email
         request.session['desbloqueo_expira'] = (
@@ -479,7 +541,7 @@ def desbloqueo_verificar(request):
         # Garantizar solo los primeros 8 caracteres alfanuméricos
         codigo = codigo[:8]
 
-        if codigo == request.session.get('desbloqueo_codigo', ''):
+        if _codigo_sesion_valido(request, 'desbloqueo_codigo', codigo, 'desbloqueo'):
             sufijo, error = _cambiar_password_opcional_al_desbloquear(
                 request, username, obligatoria=es_recuperacion
             )
@@ -505,18 +567,30 @@ def desbloqueo_verificar(request):
         contexto['intentos_restantes'] = max(0, DESBLOQUEO_MAX_INTENTOS - intentos)
 
         if intentos >= DESBLOQUEO_MAX_INTENTOS:
+            # ANTES: se desactivaba la cuenta del usuario (ataque de denegacion
+            # de servicio). Ahora solo se pausan nuevas solicitudes desde esta
+            # sesion y la cuenta permanece activa.
             usuario = User.objects.filter(username=username).first()
-            if usuario:
-                usuario.is_active = False
-                usuario.save(update_fields=['is_active'])
-            AccessAttempt.objects.filter(username=username).update(
-                failures_since_start=getattr(settings, 'AXES_FAILURE_LIMIT', 3)
+            LogActividad.objects.create(
+                usuario=usuario,
+                accion='Recuperación con código fallida (3 intentos)',
+                modelo='User',
+                objeto_id=usuario.id if usuario else None,
+                ip_address=_obtener_ip_cliente(request),
             )
             _limpiar_sesion_desbloqueo(request)
+            request.session['desbloqueo_bloqueado_hasta'] = (
+                timezone.now() + timedelta(minutes=DESBLOQUEO_BLOQUEO_MINUTOS)
+            ).isoformat(timespec='seconds')
+            cache.set(
+                _clave_cache_segura('ipp_desbloqueo_bloqueo', username.lower()),
+                True,
+                DESBLOQUEO_BLOQUEO_MINUTOS * 60,
+            )
             messages.error(
                 request,
-                'Cuenta bloqueada tras 3 intentos fallidos. '
-                'Contacta con un administrador para recuperarla.',
+                'Demasiados códigos incorrectos. Tu cuenta sigue activa; '
+                'espera unos minutos e inicia una nueva recuperación.',
             )
             return redirect('login')
 
@@ -712,8 +786,14 @@ def desbloqueo_preguntas_verificar(request):
     return render(request, 'ipp1/contrasena/desbloqueo_preguntas_verificar.html', contexto)
 
 
+TFA_REENVIO_SEGUNDOS = 60
+
+
 def _limpiar_sesion_2fa(request):
-    for clave in ('2fa_user_id', '2fa_codigo', '2fa_expira', '2fa_intentos', '2fa_next'):
+    for clave in (
+        '2fa_user_id', '2fa_codigo', '2fa_expira', '2fa_intentos', '2fa_next',
+        '2fa_ultimo_envio',
+    ):
         request.session.pop(clave, None)
 
 
@@ -791,10 +871,19 @@ def verificar_2fa_login(request):
         return redirect('login')
 
     if request.method == 'POST' and request.POST.get('accion') == 'reenviar':
+        ultimo_envio = parse_datetime(request.session.get('2fa_ultimo_envio', '') or '')
+        clave_envio = _clave_cache_segura('ipp_2fa_envio', usuario.id)
+        if cache.get(clave_envio) or (
+            ultimo_envio and (timezone.now() - ultimo_envio).total_seconds() < TFA_REENVIO_SEGUNDOS
+        ):
+            messages.error(request, 'Espera un minuto antes de reenviar otro código.')
+            return redirect('verificar_2fa_login')
         nuevo_codigo = f'{secrets.randbelow(1000000):06d}'
         try:
             _enviar_codigo_2fa(usuario.email, usuario.username, nuevo_codigo)
-            request.session['2fa_codigo'] = nuevo_codigo
+            _guardar_codigo_sesion(request, '2fa_codigo', nuevo_codigo, '2fa')
+            request.session['2fa_ultimo_envio'] = timezone.now().isoformat(timespec='seconds')
+            cache.set(clave_envio, True, TFA_REENVIO_SEGUNDOS)
             request.session['2fa_expira'] = (timezone.now() + timedelta(minutes=5)).isoformat()
             request.session['2fa_intentos'] = 0
             messages.success(request, f'Se reenvió un nuevo código a {usuario.email}.')
@@ -809,7 +898,7 @@ def verificar_2fa_login(request):
 
     if request.method == 'POST' and form.is_valid():
         codigo_ingresado = form.cleaned_data['codigo']
-        if secrets.compare_digest(codigo_ingresado, codigo_guardado):
+        if _codigo_sesion_valido(request, '2fa_codigo', codigo_ingresado, '2fa'):
             next_url = request.session.get('2fa_next') or 'home'
             recordar_presente = request.POST.get('recordar_dispositivo_present') == '1'
             recordar = (not recordar_presente) or (request.POST.get('recordar_dispositivo') == '1')
@@ -940,7 +1029,13 @@ def login_view(request):
                         return render(request, 'ipp1/compartidos/login.html', {'form': form})
 
                     request.session['2fa_user_id'] = usuario_autenticado.id
-                    request.session['2fa_codigo'] = codigo_2fa
+                    _guardar_codigo_sesion(request, '2fa_codigo', codigo_2fa, '2fa')
+                    request.session['2fa_ultimo_envio'] = timezone.now().isoformat(timespec='seconds')
+                    cache.set(
+                        _clave_cache_segura('ipp_2fa_envio', usuario_autenticado.id),
+                        True,
+                        TFA_REENVIO_SEGUNDOS,
+                    )
                     request.session['2fa_expira'] = (timezone.now() + timedelta(minutes=5)).isoformat()
                     request.session['2fa_intentos'] = 0
                     request.session['2fa_next'] = next_url
@@ -990,7 +1085,8 @@ def login_view(request):
             if restantes <= 0:
                 messages.error(request, 'Cuenta bloqueada por exceder intentos fallidos. Contacte al administrador.')
             else:
-                messages.error(request, f'Usuario o contraseña incorrectos. Le quedan {restantes} intento(s).')
+                # No revelar cuantos intentos lleva un usuario concreto.
+                messages.error(request, 'Usuario o contraseña incorrectos.')
             return render(request, 'ipp1/compartidos/login.html', {'form': form})
     else:
         form = LoginForm()
@@ -1150,7 +1246,6 @@ def aprobar_usuario(request, user_id):
 # PERFIL DE USUARIO
 @login_required
 def perfil_usuario(request):
-    PreguntaSeguridad.asegurar_defecto()
     preguntas_seguridad = list(
         PreguntaSeguridad.objects.filter(activa=True).order_by('orden')
     )
@@ -2016,16 +2111,15 @@ def admin_preguntas_usuario(request, user_id):
         .order_by('pregunta__orden')
     )
 
-    form = AdminPreguntasSeguridadForm(request.POST or None, usuario=usuario_objetivo)
+    form = AdminPreguntasSeguridadForm(request.POST or None)
 
     if request.method == 'POST' and form.is_valid():
-        actualizadas = form.save(usuario_objetivo)
+        form.save(usuario_objetivo)
         _registrar_log(
             request,
             f'Configuró preguntas de seguridad para {usuario_objetivo.username}',
             'User',
             usuario_objetivo.id,
-            f'Preguntas actualizadas: {actualizadas}',
         )
         messages.success(
             request,
@@ -2075,109 +2169,48 @@ def admin_eliminar_usuario(request, user_id):
 
 @login_required
 def respaldo_bd(request):
-    """Genera, descarga y gestiona copias de seguridad (JSON, SQL, ZIP) de la BD."""
+    """Genera y descarga copias de seguridad JSON de la base de datos (solo Administración)."""
     if not _es_admin(request.user):
         return render(request, 'ipp1/errores/403.html', status=403)
 
     import os
-    from .management.commands.respaldar_bd import generar_respaldo
+    from .management.commands.respaldar_bd import generar_respaldo_json
 
     respaldo_dir = settings.BASE_DIR / 'respaldos'
     os.makedirs(respaldo_dir, exist_ok=True)
-    extensiones_validas = ('.json', '.sql', '.zip')
-
-    # Descarga directa de un respaldo ya guardado en el servidor
-    descargar_archivo = (request.GET.get('descargar') or '').strip()
-    if descargar_archivo:
-        nombre_seguro = os.path.basename(descargar_archivo)
-        ruta_descarga = respaldo_dir / nombre_seguro
-        if (
-            nombre_seguro == descargar_archivo
-            and nombre_seguro.endswith(extensiones_validas)
-            and ruta_descarga.is_file()
-        ):
-            ext = os.path.splitext(nombre_seguro)[1].lower()
-            tipos = {
-                '.json': 'application/json; charset=utf-8',
-                '.sql': 'application/sql; charset=utf-8',
-                '.zip': 'application/zip',
-            }
-            with open(ruta_descarga, 'rb') as f:
-                contenido_archivo = f.read()
-            _registrar_log(
-                request,
-                f'Descargó respaldo existente: {nombre_seguro}',
-                'Database',
-                None,
-                f'Tamaño: {len(contenido_archivo)} bytes',
-            )
-            respuesta = HttpResponse(contenido_archivo, content_type=tipos.get(ext, 'application/octet-stream'))
-            respuesta['Content-Disposition'] = f'attachment; filename="{nombre_seguro}"'
-            return respuesta
-        messages.error(request, 'El archivo de respaldo solicitado no existe.')
-        return redirect('respaldo_bd')
-
     form = ConfirmarPasswordAdminForm(request.POST or None, operador=request.user)
 
-    if request.method == 'POST':
+    if request.method == 'POST' and form.is_valid():
         accion = request.POST.get('accion', 'generar')
-        if accion == 'eliminar_archivo':
-            nombre_eliminar = os.path.basename((request.POST.get('archivo') or '').strip())
-            ruta_eliminar = respaldo_dir / nombre_eliminar
-            if nombre_eliminar.endswith(extensiones_validas) and ruta_eliminar.is_file():
-                os.remove(ruta_eliminar)
-                _registrar_log(
-                    request,
-                    f'Eliminó respaldo del servidor: {nombre_eliminar}',
-                    'Database',
-                )
-                messages.success(request, f'Respaldo "{nombre_eliminar}" eliminado del servidor.')
-            else:
-                messages.error(request, 'No se encontró el respaldo a eliminar.')
-            return redirect('respaldo_bd')
-
-        if form.is_valid():
-            formato = (request.POST.get('formato') or 'json').strip().lower()
-            if formato not in ('json', 'sql', 'zip'):
-                formato = 'json'
-            ruta, contenido, content_type = generar_respaldo(formato)
-            _registrar_log(
-                request,
-                f'Generó respaldo de base de datos: {ruta.name}',
-                'Database',
-                None,
-                f'Formato: {formato.upper()} · Tamaño: {len(contenido)} bytes',
-            )
-            if accion == 'descargar':
-                respuesta = HttpResponse(contenido, content_type=content_type)
-                respuesta['Content-Disposition'] = f'attachment; filename="{ruta.name}"'
-                return respuesta
-            messages.success(request, f'Respaldo "{ruta.name}" guardado correctamente en el servidor.')
-            return redirect('respaldo_bd')
+        ruta, contenido = generar_respaldo_json()
+        _registrar_log(
+            request,
+            f'Generó respaldo de base de datos: {ruta.name}',
+            'Database',
+            None,
+            f'Tamaño: {len(contenido)} bytes',
+        )
+        if accion == 'descargar':
+            respuesta = HttpResponse(contenido, content_type='application/json; charset=utf-8')
+            respuesta['Content-Disposition'] = f'attachment; filename="{ruta.name}"'
+            return respuesta
+        messages.success(request, f'Respaldo "{ruta.name}" guardado correctamente en el servidor.')
+        return redirect('respaldo_bd')
 
     archivos = []
-    total_bytes = 0
     for nombre in sorted(os.listdir(respaldo_dir), reverse=True):
-        if nombre.endswith(extensiones_validas):
+        if nombre.endswith('.json'):
             ruta_completa = respaldo_dir / nombre
             stat = ruta_completa.stat()
-            total_bytes += stat.st_size
-            ext = os.path.splitext(nombre)[1].lstrip('.').upper()
             archivos.append({
                 'nombre': nombre,
-                'formato': ext,
                 'tamano_kb': round(stat.st_size / 1024, 1),
                 'fecha': datetime.fromtimestamp(stat.st_mtime),
             })
 
-    motor_bd = 'MariaDB / MySQL' if 'mysql' in settings.DATABASES['default']['ENGINE'] else 'SQLite'
-
     return render(request, 'ipp1/administracion/respaldo_bd.html', {
         'form': form,
         'archivos': archivos[:20],
-        'total_archivos': len(archivos),
-        'total_mb': round(total_bytes / (1024 * 1024), 2),
-        'motor_bd': motor_bd,
     })
 
 
@@ -2811,11 +2844,13 @@ def _crear_notificacion(usuario, mensaje, url=None):
 def _obtener_ip_cliente(request):
     if not request:
         return None
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        ip = x_forwarded_for.split(',')[0].strip()
-    else:
-        ip = (request.META.get('REMOTE_ADDR') or '').strip()
+    # Solo se confia en X-Forwarded-For cuando TRUST_PROXY_HEADERS=1;
+    # si no, cualquier cliente podria falsificar la IP de la bitacora.
+    ip = (request.META.get('REMOTE_ADDR') or '').strip()
+    if getattr(settings, 'TRUST_PROXY_HEADERS', False):
+        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+        if x_forwarded_for:
+            ip = x_forwarded_for.split(',')[0].strip()
     return ip or None
 
 
@@ -3453,7 +3488,8 @@ def editar_paciente(request, paciente_id):
 @login_required
 @require_POST
 def desactivar_paciente(request, paciente_id):
-    if not (request.user.is_superuser or request.user.groups.filter(name='Secretaria').exists() or request.user.groups.filter(name='Administracion').exists() or request.user.groups.filter(name__in=['Poliza', 'Póliza']).exists()):
+    # El rol Póliza es de solo lectura: no puede desactivar pacientes.
+    if not (request.user.is_superuser or request.user.groups.filter(name__in=['Secretaria', 'Administracion']).exists()):
         messages.error(request, "Acceso denegado.")
         return redirect('home')
     paciente = get_object_or_404(Paciente, id=paciente_id)
@@ -4039,31 +4075,20 @@ def catalogo_examenes(request):
 
 def _is_safe_redirect_url(url, allowed_hosts=None, require_https=False):
     """
-    Reemplazo local de django.utils.http.is_safe_url (eliminado en Django 6.x).
     Verifica que la URL de redireccionamiento sea interna y segura.
+
+    Se usa la implementacion de Django en vez de una comprobacion artesanal:
+    la version anterior aceptaba '/\\evil.com' (los navegadores lo tratan como
+    '//evil.com') y cualquier cadena relativa sin validar.
     """
     if not url:
         return False
-
-    # Rechazar URLs con esquema absoluto (http://, https://, etc.)
-    if '://' in url:
-        return False
-
-    # Rechazar URLs relativas al protocolo (//evil.com)
-    if url.startswith('//'):
-        return False
-
-    # Rechazar schemes peligrosos
-    dangerous_schemes = ('javascript:', 'data:', 'vbscript:', 'file:')
-    if url.lower().startswith(dangerous_schemes):
-        return False
-
-    # Rutas internas que empiezan con / son seguras
-    if url.startswith('/'):
-        return True
-
-    # Rutas relativas simples (sin / inicial) se consideran internas
-    return True
+    hosts = allowed_hosts if allowed_hosts is not None else settings.ALLOWED_HOSTS
+    return url_has_allowed_host_and_scheme(
+        url=url,
+        allowed_hosts=hosts,
+        require_https=require_https,
+    )
 
 # IMPORTAR CATALOGO DE EXAMENES
 @login_required
@@ -4233,17 +4258,6 @@ def tasa_cambio_lista(request):
         'tasas': tasas,
         'form': form,
     })
-
-
-def csrf_failure(request, reason=""):
-    """Vista amigable para fallos de verificación CSRF (mantiene estado HTTP 403)."""
-    return render(
-        request,
-        'ipp1/errores/403_csrf.html',
-        {'reason': reason},
-        status=403,
-    )
-
 
 # SISTEMA DESARROLLADO POR:
 # - Abraham Gonzalez (Manolo122LQ)

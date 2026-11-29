@@ -11,11 +11,11 @@
     <link rel="stylesheet" href="{% static 'css/uiverse.css' %}?v=5">
 </head>
 <body class="auth-reset-page">
-    <div class="container text-center py-4">
+    <!-- <div class="container text-center py-4">
         <div class="d-inline-block bg-white bg-opacity-10 rounded-3 px-4 py-2 mb-3" style="backdrop-filter: blur(4px);">
             <span class="text-white fw-bold" style="letter-spacing: 2px; font-size: 13px;">SISTEMA IPP — IUTAG</span>
         </div>
-    </div>
+    </div> -->
     <div class="main-content">
         <div class="form-box">
             <div class="form">
@@ -41,10 +41,10 @@
                         </p>
                         <input type="password" name="nueva_password1" id="id_nueva_password1" class="input"
                                placeholder="Nueva contraseña" autocomplete="new-password"
-                               required oninput="actualizarRequisitos()">
+                               required oninput="actualizarRequisitos()" maxlength="16" minlength="16">
                         <input type="password" name="nueva_password2" id="id_nueva_password2" class="input"
                                placeholder="Confirmar nueva contraseña" autocomplete="new-password"
-                               required oninput="actualizarRequisitos()">
+                               required oninput="actualizarRequisitos()" maxlength="16" minlength="16">
                         {% else %}
                         <p class="text-white-50 small mb-0 mt-3 text-start">
                             Opcional: escribe una nueva contraseña. Si la dejas en blanco, conservarás la actual.

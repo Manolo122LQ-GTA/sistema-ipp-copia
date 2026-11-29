@@ -85,7 +85,6 @@ SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SAMESITE = 'Lax'
 SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = False
-CSRF_FAILURE_VIEW = 'pacientes.views.csrf_failure'
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'
@@ -282,16 +281,17 @@ EMAIL_API_TIMEOUT = int(os.getenv('EMAIL_API_TIMEOUT', '15'))
 
 # GMAIL POR HTTPS (Google Apps Script)
 # Permite seguir usando Gmail cuando la red bloquea los puertos SMTP.
+# Nota: GMAIL_WEBAPP_URL se conserva por compatibilidad con .env anteriores,
+# pero no selecciona backend: la clase GmailWebAppBackend no existe en el
+# proyecto y dejarla activa rompia el envio de correo de 2FA/recuperacion.
 GMAIL_WEBAPP_URL = os.getenv('GMAIL_WEBAPP_URL', '').strip()
 GMAIL_WEBAPP_TOKEN = os.getenv('GMAIL_WEBAPP_TOKEN', '').strip()
 GMAIL_WEBAPP_TIMEOUT = int(os.getenv('GMAIL_WEBAPP_TIMEOUT', '30'))
 
-# Prioridad: EMAIL_BACKEND explicito > Gmail Web App > API HTTPS > SMTP.
+# Prioridad: EMAIL_BACKEND explicito > API HTTPS > SMTP.
 # Un EMAIL_BACKEND explicito en .env siempre tiene prioridad.
 EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', '').strip() or (
-    'pacientes.email_backends.GmailWebAppBackend'
-    if GMAIL_WEBAPP_URL
-    else 'pacientes.email_backends.HTTPEmailBackend'
+    'pacientes.email_backends.HTTPEmailBackend'
     if EMAIL_API_KEY
     else 'django.core.mail.backends.smtp.EmailBackend'
 )

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vista previa - Login IPP (panel lateral)</title>
+    <link href="css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="css/bootstrap-icons.css">
+    <link rel="stylesheet" href="css/uiverse.css">
+    <style>
+    /* ===== MUESTRA TEMPORAL (NO APLICADA A PRODUCCION) ===== */
+    body.auth-login {
+      background-image:
+        linear-gradient(90deg,
+          rgba(44, 110, 156, 0.75) 0%,
+          rgba(74, 144, 217, 0.55) 50%,
+          rgba(43, 52, 122, 0.75) 100%),
+        url("img/background_ipp.jpeg");
+      background-repeat: no-repeat, no-repeat;
+      background-position: center center, center center;
+      background-size: cover, cover;
+      background-attachment: fixed, fixed;
+    }
+
+    /* El area de contenido cubre todo el viewport */
+    body.auth-login .main-content {
+      position: fixed !important; /* Bootstrap .position-relative usa !important */
+      inset: 0;
+      padding: 0;
+      align-items: stretch;
+      justify-content: flex-start;
+      z-index: 1;
+    }
+
+    /* Panel lateral izquierdo: arriba, abajo y borde izquierdo */
+    body.auth-login .form-box {
+      box-sizing: border-box;
+      width: clamp(380px, 45vw, 520px);
+      max-width: none;
+      height: 100vh;
+      max-height: 100vh;
+      border-radius: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 3rem 2rem 2rem;
+      background: rgba(241, 247, 254, 0.96);
+      backdrop-filter: blur(6px);
+      box-shadow: 8px 0 40px rgba(0, 0, 0, 0.28);
+    }
+
+    /* Insignia dentro del panel, arriba */
+    body.auth-login .panel-brand {
+      margin-bottom: 1.5rem;
+      text-align: center;
+    }
+    body.auth-login .panel-brand span {
+      display: inline-block;
+      padding: 0.5rem 1.5rem;
+      border-radius: 0.375rem;
+      background: rgba(255, 255, 255, 0.65);
+      backdrop-filter: blur(4px);
+      color: #fff;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 2px;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+
+    body.auth-login .form-section p { margin-bottom: 0.25rem; }
+
+    @media (max-width: 767px) {
+      body.auth-login .form-box {
+        width: 100%;
+        padding: 2rem 1.25rem;
+      }
+    }
+    </style>
+</head>
+<body class="auth-page auth-login">
+    <div class="main-content position-relative">
+        <div class="form-box">
+            <div class="panel-brand">
+                <span>SISTEMA IPP — IUTAG</span>
+            </div>
+            <form class="form" method="POST" autocomplete="off">
+                <input type="hidden" name="next" value="">
+                <img src="img/ipp_logo.png" width="200" height="128" class="mb-4 d-block mx-auto" alt="Logo IPP">
+                <span class="title">Inicio de Sesión</span>
+                <span class="subtitle">Ingresa tus credenciales para acceder al sistema IPP-IUTAG.</span>
+                <div class="form-container">
+                    <input type="text" name="username" class="input" placeholder="Usuario" autocomplete="off" required>
+                    <div class="position-relative">
+                    <input type="password" name="password" class="input" placeholder="Contraseña" required style="padding-right: 40px;" autocomplete="current-password">
+                    <i class="bi bi-eye-slash" onclick="togglePassword(this)" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: #6c757d;"></i>
+                    </div>
+                </div>
+                <button type="submit">Iniciar Sesión</button>
+            </form>
+            <div class="form-section">
+                <p>¿No tienes cuenta? <a href="#">Registrarse</a></p>
+                <p style="margin-top:4px;">¿Olvidaste tu contraseña? <a href="#">Recuperar</a></p>
+                <p class="small text-muted mb-0" style="margin-top:6px;">¿Cuenta bloqueada? Contacta al administrador.</p>
+            </div>
+        </div>
+    </div>
+<script>
+function togglePassword(icon) {
+    var input = icon.previousElementSibling;
+    if (input.type === 'password') {
+        input.type = 'text';
+        icon.classList.replace('bi-eye-slash', 'bi-eye');
+    } else {
+        input.type = 'password';
+        icon.classList.replace('bi-eye', 'bi-eye-slash');
+    }
+}
+</script>
+</body>
+</html>

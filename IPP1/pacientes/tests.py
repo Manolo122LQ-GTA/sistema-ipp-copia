@@ -4,6 +4,7 @@ from unittest.mock import patch
 import io
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.template.loader import render_to_string
@@ -38,6 +39,7 @@ from .validators import ValidarContrasenaFuerte
 
 class BaseTest(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = Client()
         self.validator = ValidarContrasenaFuerte()
         self._crear_grupos()
@@ -2320,7 +2322,7 @@ class PasswordResetCorreoTest(BaseTest):
             reverse('password_reset'), {'email': 'inexistente@ejemplo.com'}
         )
         self.assertEqual(respuesta.status_code, 200)
-        self.assertContains(respuesta, 'No hay una cuenta con ese correo electrónico')
+        self.assertContains(respuesta, 'Si el correo está registrado, enviamos un código de desbloqueo')
         self.assertEqual(len(mail.outbox), 0)
         mock_logger.exception.assert_not_called()
 
@@ -2352,7 +2354,13 @@ class DesbloqueoPorCodigoTest(BaseTest):
             reverse('desbloqueo_solicitar'), {'identifier': 'ana'}
         )
         self.assertRedirects(respuesta, reverse('desbloqueo_verificar'))
-        return self.client.session['desbloqueo_codigo']
+        # La sesión guarda solo el HMAC; el código en claro está en el correo.
+        import re
+        encontrado = re.search(
+            r'es:\s*([A-Z2-9]{8})', mail.outbox[0].body
+        )
+        self.assertIsNotNone(encontrado)
+        return encontrado.group(1)
 
     def test_solicitud_envia_codigo_alfanumerico_con_diseno(self):
         codigo = self._pedir_codigo()
@@ -2407,7 +2415,7 @@ class DesbloqueoPorCodigoTest(BaseTest):
         self.assertTrue(self.usuario.is_active)
         self.assertTrue(self.usuario.check_password('NuevaClave!@#$%abcd2026'))
 
-    def test_tres_codigos_incorrectos_bloquean_y_piden_admin(self):
+    def test_tres_codigos_incorrectos_no_desactivan_la_cuenta(self):
         codigo = self._pedir_codigo()
         incorrecto = 'ZZZZZZZZ' if codigo != 'ZZZZZZZZ' else 'YYYYYYYY'
 
@@ -2425,12 +2433,10 @@ class DesbloqueoPorCodigoTest(BaseTest):
         )
 
         self.usuario.refresh_from_db()
-        self.assertFalse(self.usuario.is_active)
-        self.assertGreaterEqual(
-            AccessAttempt.objects.filter(username='ana').first().failures_since_start,
-            settings.AXES_FAILURE_LIMIT,
-        )
-        self.assertContains(respuesta, 'Contacta con un administrador para recuperarla')
+        # Ya no se permite que un atacante desactive la cuenta de la víctima.
+        self.assertTrue(self.usuario.is_active)
+        self.assertIn('desbloqueo_bloqueado_hasta', self.client.session)
+        self.assertContains(respuesta, 'Tu cuenta sigue activa')
         self.assertNotIn('desbloqueo_codigo', self.client.session)
 
     def test_admin_puede_recuperar_la_cuenta_bloqueada(self):
@@ -2439,6 +2445,10 @@ class DesbloqueoPorCodigoTest(BaseTest):
         for _ in range(3):
             self.client.post(reverse('desbloqueo_verificar'), {'codigo': incorrecto})
 
+        # La cuenta se desactiva manualmente (por ejemplo, desde el panel de
+        # bloqueos); el código erróneo ya no la desactiva por sí solo.
+        self.usuario.is_active = False
+        self.usuario.save(update_fields=['is_active'])
         self.usuario.refresh_from_db()
         self.assertFalse(self.usuario.is_active)
 
