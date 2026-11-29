@@ -697,13 +697,15 @@ body.recibo-page .total-row { font-size: 1.3em; }
    Solo se aplica a body.auth-login para no afectar registro,
    recuperacion, bloqueos ni otras pantallas que cargan este CSS.
    ============================================================ */
+/* DEMO REVERSIBLE: se usa background_ipp_2.png. El desplazamiento a la
+   derecha lo aplica el bloque DEMO final (96px + 240px de recorrido). */
 body.auth-login {
   background-image:
     linear-gradient(90deg,
       rgba(44, 110, 156, 0.75) 0%,
       rgba(74, 144, 217, 0.55) 50%,
       rgba(43, 52, 122, 0.75) 100%),
-    url("../img/background_ipp.jpeg");
+    url("../img/background_ipp_2.png");
   background-repeat: no-repeat, no-repeat;
   background-position: center center, center center;
   background-size: cover, cover;
@@ -765,7 +767,7 @@ body.roles-page {
       rgba(44, 110, 156, 0.75) 0%,
       rgba(74, 144, 217, 0.55) 50%,
       rgba(43, 52, 122, 0.75) 100%),
-    url("../img/background_ipp.jpeg");
+    url("../img/background_ipp_2.png");
   background-repeat: no-repeat, no-repeat;
   background-position: center center, center center;
   background-size: cover, cover;
@@ -838,6 +840,34 @@ body.auth-login .form-box {
   body.auth-login .form-box {
     width: 100%;
     max-width: 420px;
+  }
+}
+
+/* ============================================================
+   DEMO (REVERSIBLE): DESPLAZAR LA FOTO DE FONDO HACIA LA DERECHA
+   Solo se mueve la capa de la imagen 96px (antes 48px); el
+   degradado azul transparente y el resto del diseno se mantienen.
+   Se anade 240px de ancho a la foto para que haya recorrido
+   horizontal (con background-size: cover no lo habia).
+   ============================================================ */
+body.auth-login,
+body.auth-register,
+body.auth-reset-page,
+body.lockout-page,
+body.pendiente-page,
+body.roles-page {
+  background-size: cover, calc(100% + 240px) auto;
+  background-position: center center, calc(50% + 96px) center;
+}
+
+@media (max-aspect-ratio: 1080/809) {
+  body.auth-login,
+  body.auth-register,
+  body.auth-reset-page,
+  body.lockout-page,
+  body.pendiente-page,
+  body.roles-page {
+    background-size: cover, auto calc(100% + 240px);
   }
 }
 

@@ -20,17 +20,12 @@
 <body class="roles-page">
     {% include 'ipp1/compartidos/avisos.html' %}
 
-        <!-- LOGO TIPO TEXTUAL -->
-    <!-- <div class="container text-center py-4">
+    <!-- IMAGEN LOGO SISTEMA (reutiliza el contenedor del logo textual) -->
+    <div class="container text-center py-4">
         <div class="d-inline-block bg-white bg-opacity-10 rounded-3 px-4 py-2 mb-3" style="backdrop-filter: blur(4px);">
-            <span class="text-white fw-bold" style="letter-spacing: 2px; font-size: 13px;">SISTEMA IPP — IUTAG</span>
+            <img src="{% static 'img/ipp_logo.png' %}" width="300" height="190" class="mb-4 d-block mx-auto" alt="Logo IPP">
         </div>
-    </div> -->
-
-
-
-    <!-- IMAGEN LOGO SISTEMA -->
-    <img src="{% static 'img/ipp_logo.png' %}" width="300" height="190" class="mb-4 d-block mx-auto" alt="Logo IPP">
+    </div>
 
     <!-- VISUALIZAR QUE USUARIO ESTA LOGUEADO Y DARLE LA OPCION DE CERRAR SESION -->
     <div class="text-center mb-3">
@@ -108,10 +103,10 @@
     </div>
 
     <!-- FOOTER -->
-    <footer class="py-3 text-center" style="background: rgba(0,0,0,0.15);">
+    <!-- <footer class="py-3 text-center" style="background: rgba(0,0,0,0.15);">
         <div class="container-fluid">
             <small class="text-white text-opacity-75">© {% now "Y" %} IPP-IUTAG. Todos los derechos reservados.</small>
         </div>
-    </footer>
+    </footer> -->
 </body>
 </html>
