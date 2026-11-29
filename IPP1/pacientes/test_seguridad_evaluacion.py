@@ -339,3 +339,11 @@ class SeguridadEvaluacionTest(TestCase):
         resp_post = self.client.post(url, data)
         self.assertRedirects(resp_post, reverse('menu_admin'))
         self.assertEqual(RespuestaSeguridad.objects.filter(usuario=self.medico).count(), 8)
+
+    def test_csrf_failure_muestra_pagina_amigable_403(self):
+        from django.test import Client
+        csrf_client = Client(enforce_csrf_checks=True)
+        resp = csrf_client.post(reverse('login'), {'username': 'test', 'password': '123'})
+        self.assertEqual(resp.status_code, 403)
+        self.assertContains(resp, 'Formulario expirado o inválido', status_code=403)
+        self.assertContains(resp, 'Recargar formulario', status_code=403)

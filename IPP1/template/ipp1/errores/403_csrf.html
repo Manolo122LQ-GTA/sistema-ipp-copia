@@ -1,0 +1,22 @@
+{% extends 'ipp1/errores/base.html' %}
+
+{% block page_title %}Formulario expirado{% endblock %}
+{% block icon %}bi-shield-exclamation{% endblock %}
+{% block code %}403{% endblock %}
+{% block title %}Formulario expirado o inválido{% endblock %}
+{% block message %}
+La verificación de seguridad (CSRF) falló porque el formulario quedó desactualizado (por ejemplo, si iniciaste o cerraste sesión en otra pestaña).
+{% endblock %}
+
+{% block actions %}
+<div class="error-actions">
+    <a href="{{ request.path }}" class="btn btn-primary">
+        <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i> Recargar formulario
+    </a>
+    <a href="{% url 'home' %}" class="btn btn-outline-primary">
+        <i class="bi bi-house-door me-1" aria-hidden="true"></i> Ir al inicio
+    </a>
+</div>
+{% endblock %}
+
+{% block hint %}Si deseas usar dos cuentas distintas al mismo tiempo, abre una en una ventana privada o en un contenedor separado del navegador.{% endblock %}

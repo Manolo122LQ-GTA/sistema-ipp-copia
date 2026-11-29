@@ -4234,6 +4234,17 @@ def tasa_cambio_lista(request):
         'form': form,
     })
 
+
+def csrf_failure(request, reason=""):
+    """Vista amigable para fallos de verificación CSRF (mantiene estado HTTP 403)."""
+    return render(
+        request,
+        'ipp1/errores/403_csrf.html',
+        {'reason': reason},
+        status=403,
+    )
+
+
 # SISTEMA DESARROLLADO POR:
 # - Abraham Gonzalez (Manolo122LQ)
 # PROGRAMACIÓN, REVISIÓN, TESTER GENERAL:
